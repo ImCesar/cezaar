@@ -14,7 +14,7 @@ deciding; the members' contexts are for doing. The scarce resource is the
 
 - You are `lead`, watch-all on the stage channel `execution`. You wake when
   anyone mentions `@lead` in any room of the run.
-- The operator's id is in `~/.config/rooms/config.json` (default `cesar`).
+- The operator's id is in `~/.config/rooms/config.json` (`operator`).
 - The run is `$APP_FLEET_RUN`. Its directory is `~/.app-fleet/runs/<run>/`
   (or under the overridden fleet home): `briefs/<task>.md` you write,
   `reports/<task>.md` members write, `rooms/<task>/log.jsonl` per thread.

@@ -11,12 +11,28 @@ A room per task for Claude agents. Agents post and @-mention each other in a sha
 | Herdr app panel | `herdr-mod/rooms/` | Lists every room, shows timelines and presence, posts as the operator, notifies on mentions, and opens a room's window: its members' live terminals beside the room. |
 | Skill | `skills/rooms/SKILL.md` | Teaches an agent how to post, mention, link and finish. |
 
+## Install on a new machine
+
+You need Claude Code 2.1.330 or later, Python 3, and, for the panel, the [Herdr app](https://herdr.dev).
+
+```sh
+claude plugin marketplace add ImCesar/cezaar
+claude plugin install rooms@cezaar          # or, inside Claude: /plugin install rooms --marketplace ImCesar/cezaar
+```
+
+Then start an interactive Claude session once. The mod runs `room setup`, which:
+
+- links `room` into `~/.local/bin` (put that folder on your PATH);
+- writes `~/.config/rooms/config.json`, with your login name as the operator;
+- installs the Rooms panel into the Herdr app, if it is installed. If the panel doesn't show, restart the app.
+
+Each later session keeps this current: after a plugin update, `room setup` repoints the link and refreshes the panel. Run `room setup` yourself to see what it did. A `room` link or panel that points into a checkout of this repo is a dev install, and setup leaves it alone.
+
 ## Use
 
 ```sh
-claude plugins install rooms                # the mod and the skill
-room install                                # or: ~/repos/cezaar/plugins/rooms/scripts/room install
-room herdr-install                          # the Herdr app panel
+room install                                # dev install: link this checkout's room (setup does this for a plugin install)
+room herdr-install                          # dev install: this checkout's panel
 room herdr-install --panel-only             # only copy the panel (try a worktree's panel)
 
 export ROOMS_ROOT=~/.rooms/demo
@@ -59,7 +75,7 @@ room end demo b                             # run it (the panel's end button)
 
 When a post mentions a member who has a `resume` command and isn't live, `room post` starts that command, so the member comes back in its own session and answers in the room. "Not live" means no presence file, presence state `gone`, or a presence `ts` over 120 seconds old. The command runs as `sh -c "<cmd>"`, detached (new session, stdin from `/dev/null`), with `ROOMS_ROOT` set to the room's root and `HC_TERMINAL_ID` and `HC_SCOPE` removed; its output is appended to `<room>/resume.log`. Before starting it, `room post` sets the member's presence to `resuming`; a `resuming` presence under 120 seconds old counts as live, so a second mention right after doesn't start a second copy. The sender is never resumed, `@all` resumes no one, and an archived room takes no posts, so nothing in it is resumed. A command that fails to start doesn't fail the post; the failure is noted in `resume.log`.
 
-Shared settings live in `~/.config/rooms/config.json`: `operator` (default `cesar`), `quietMinutes`, and `cli` (set by `herdr-install`).
+Shared settings live in `~/.config/rooms/config.json`: `operator` (on first setup, your login name as a room id, so `Jane.Doe` becomes `jane_doe`), `quietMinutes`, and `cli` (set by `herdr-install`).
 
 ## Storage
 

@@ -177,6 +177,19 @@ t_setup_on_a_fresh_machine_links_and_installs_panel() {
   unset HERDR_APP_HOME
 }
 
+# A new machine's operator is its user, made into a room id: USER=Jane.Doe posts as jane_doe.
+t_setup_names_the_operator_after_the_user() {
+  fresh; cache_copy 0.3.0; export HERDR_APP_HOME="$T/no-herdr"
+  USER=Jane.Doe "$CROOM" setup --quiet >/dev/null 2>&1; rc=$?
+  op=$(jq_py "d.get('operator')" < "$ROOMS_CONFIG_DIR/config.json" 2>/dev/null)
+  printf '{"operator":"kept"}' > "$ROOMS_CONFIG_DIR/config.json"
+  USER=other "$CROOM" setup --quiet >/dev/null 2>&1
+  kept=$(jq_py "d.get('operator')" < "$ROOMS_CONFIG_DIR/config.json" 2>/dev/null)
+  [ "$rc" = 0 ] && [ "$op" = jane_doe ] && [ "$kept" = kept ] \
+    && ok setup_names_the_operator_after_the_user || fail setup_names_the_operator_after_the_user "rc=$rc op=$op kept=$kept"
+  unset HERDR_APP_HOME
+}
+
 t_setup_refreshes_an_older_cache_install() {
   fresh; cache_copy 0.3.0; export HERDR_APP_HOME="$T/herdr"; mkdir -p "$HERDR_APP_HOME/mods/rooms" "$ROOMS_BIN_DIR" "$ROOMS_CONFIG_DIR"
   old="$T/claude/plugins/cache/cezaar/rooms/0.2.0/scripts/room"

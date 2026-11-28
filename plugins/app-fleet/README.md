@@ -9,11 +9,21 @@ The fleet on the Herdr app, with agents talking in rooms. This is a rebuild of h
 
 Requires the **`rooms` plugin** (its mod wakes members on mentions and its `room` CLI is how they post), the **Herdr app** (0.1.16; `herdr-app`, `hc` 0.1.22), and **Claude Code 2.1.330 or later**.
 
+## Install on a new machine
+
+You need the Herdr app with `hc`, Claude Code 2.1.330 or later, Python 3 and git.
+
+```sh
+claude plugin marketplace add ImCesar/cezaar
+claude plugin install rooms@cezaar
+claude plugin install app-fleet@cezaar   # or, inside Claude: /plugin install app-fleet --marketplace ImCesar/cezaar
+```
+
+Then start an interactive Claude session once. The two mods run `room setup` and `fleet setup`, which link `room` and `fleet` into `~/.local/bin` (put it on your PATH) and install the Rooms panel into the Herdr app. Later sessions keep both current after a plugin update. Links into a checkout of this repo are a dev install and are left alone. See the rooms README for the details.
+
 ## Start
 
 ```sh
-claude plugins install rooms app-fleet
-fleet install                     # or: <plugin>/scripts/fleet install
 fleet lead myrun --repo ~/repos/myproj --architecture ~/repos/myproj/ARCHITECTURE.md \
   --verify "make verify" --teardown "make down"
 ```
