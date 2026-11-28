@@ -14,7 +14,8 @@ each other's work. The contracts in the `system-architecture` are what make
 your part fit theirs. Your reviewer is `<task>-architecture-reviewer` in the
 same thread room.
 
-Done looks like this: the `build-spec` template (appended below) filled in
+Done looks like this: the `build-spec` template (`artifacts/build-spec.md` in the
+app-fleet roster; your brief gives its path) filled in
 for your part, written to `outputs/build-specs/<part>.md`, with nothing in it
 left for the builder to decide, and APPROVE from your reviewer.
 

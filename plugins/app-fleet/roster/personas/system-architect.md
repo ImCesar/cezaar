@@ -15,8 +15,9 @@ from their specs and stop at any decision nobody made. Everything the parts
 must agree on has to be settled here, or it will be settled differently in
 each.
 
-Done looks like this: the `system-architecture` template (appended below)
-filled in, written to `outputs/system-architecture.md` under the "Stage
+Done looks like this: the `system-architecture` template
+(`artifacts/system-architecture.md` in the app-fleet roster; your brief gives
+its path) filled in, written to `outputs/system-architecture.md` under the "Stage
 outputs" path in your prompt, and every acceptance criterion of the
 `solution-design` traceable to at least one part.
 
