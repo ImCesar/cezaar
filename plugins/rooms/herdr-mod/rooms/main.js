@@ -5,9 +5,9 @@
 // "member" (one member's name and Herdr status) and "room" (one room's timeline and composer).
 // The window puts the room's live member terminals (labelled rooms.root/room/id) beside the room.
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, TextareaState, Textarea, Scrollbar, TextView } from "gpui-base";
+import { v_flex, h_flex, TextareaState, Textarea, Scrollbar, TextView, ScrollHandle } from "gpui-base";
 import { closeOverlay, exec, home, notify, openOverlay, props, readTextFile, setBadge, setShared, shared, terminals, theme, watchFolder, writeTextFile } from "herdr";
-import { applyMention, createSaver, demoteHeadings, groupByRoot, linkMentions, liveRoots, mentionCandidates, mentionQuery, mergeRead, parseLog, parseTail, roleOf, rootRoles, roomSummary, roomTerminals, shouldReload, sortRooms, toNotify } from "./model.js";
+import { applyMention, createSaver, demoteHeadings, groupByRoot, linkMentions, liveRoots, mentionCandidates, mentionQuery, mergeRead, parseLog, parseTail, roleOf, rootRoles, roomSummary, roomTerminals, shouldReload, sortRooms, toNotify, timelineScroll } from "./model.js";
 
 const CONFIG_DIR = () => `${home()}/.config/rooms`;
 const KIND_LABEL = { done: "done", system: "system", pause: "paused" };
@@ -73,6 +73,9 @@ export default class Rooms extends View {
     this.note = null;
     this.armed = null; // { key, token }: the room whose archive button was clicked once, awaiting the second click
     this.watching = new Set();
+    // The timeline follows the newest post (#71): scrolled to it on opening a room and when one arrives.
+    this.timeline = ScrollHandle.new();
+    this.followed = null;
     this.draft = TextareaState.new({ placeholder: "Message this room… (@name to mention)", rows: 3 });
     this.draft.set_auto_grow(2, 8);
     // The open @-mention list: { start, end, candidates, index, cycled } over the draft's UTF-16 offsets.
@@ -465,6 +468,10 @@ export default class Rooms extends View {
       if (sel.start !== sel.end || sel.end < this.mention.start + 1 || sel.end > this.mention.end) this.mention = null;
     }
     const ids = [...new Set([...current.members.map((m) => m?.id), ...current.msgs.map((m) => m.from)].filter(Boolean))];
+    const shown = current.msgs.slice(-200);
+    const follow = timelineScroll(this.followed, current.key, shown);
+    this.followed = follow.mark;
+    if (follow.scroll) this.timeline.scroll_to_item(shown.length - 1);
     return el
       .child(h_flex().flex_none().px(12).py(6).gap(10).flex_wrap().items_center().border_b(1).border_color(t.border)
         .children(presence.map((p) => h_flex().gap(4).items_center()
@@ -488,8 +495,8 @@ export default class Rooms extends View {
             .on_click((_e, cx) => this.archive(current, cx)).child(armed ? "archive?" : "archive"));
         }))
       .child(div().flex_1().min_h(0).relative()
-        .child(v_flex().id("rooms-timeline").absolute().inset_0().overflow_y_scroll().py(4)
-          .children(current.msgs.slice(-200).map((m) => this.messageRow(m, t, current.members, ids, this.roles?.[current.root]))))
+        .child(v_flex().id("rooms-timeline").absolute().inset_0().overflow_y_scroll().py(4).track_scroll(this.timeline)
+          .children(shown.map((m) => this.messageRow(m, t, current.members, ids, this.roles?.[current.root]))))
         .child(Scrollbar.vertical("rooms-timeline").absolute().inset_0()))
       .when(Boolean(this.note), (e) => e.child(div().px(12).py(4).text_size(11).text_color(t.ansi1).child(this.note)))
       .when(!current.archived && Boolean(this.mention), (e) => e.child(this.mentionList(t)))

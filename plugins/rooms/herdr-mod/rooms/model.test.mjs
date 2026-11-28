@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyMention, memberLabel, presenceLive, createSaver, demoteHeadings, linkMentions, roleOf, rootRoles, mentionCandidates, mentionQuery, groupByRoot, mergeRead, roomTerminals, liveRoots, newOperatorMentions, parseLog, parseTail, roomSummary, shouldReload, sortRooms, toNotify } from './model.js'
+import { timelineScroll, applyMention, memberLabel, presenceLive, createSaver, demoteHeadings, linkMentions, roleOf, rootRoles, mentionCandidates, mentionQuery, groupByRoot, mergeRead, roomTerminals, liveRoots, newOperatorMentions, parseLog, parseTail, roomSummary, shouldReload, sortRooms, toNotify } from './model.js'
 
 const m = (id, from, text, mentions = [], kind = 'msg') => ({ id, ts: `2026-11-23T05:00:0${id.slice(-1)}.000000Z`, room: 'r', from, kind, text, mentions })
 
@@ -279,4 +279,16 @@ test('roomSummary marks a live member with an end command as endable, and no one
   const presences = { a: fresh, b: { state: 'gone', ts: '2026-11-23T05:00:20.000000Z' }, c: fresh, d: fresh }
   const got = roomSummary([], members, presences, 'cesar', undefined, now).presence.map(p => [p.id, p.endable])
   assert.deepEqual(got, [['a', true], ['b', false], ['c', false], ['d', false]])
+})
+
+test('timelineScroll follows the newest post: on opening a room and when a post arrives, not on a redraw', () => {
+  const a = [m('1', 'a', 'one'), m('2', 'b', 'two')]
+  const open = timelineScroll(null, 'x#r', a)
+  assert.equal(open.scroll, true)
+  const redraw = timelineScroll(open.mark, 'x#r', a)
+  assert.equal(redraw.scroll, false)
+  const posted = timelineScroll(redraw.mark, 'x#r', [...a, m('3', 'a', 'three')])
+  assert.equal(posted.scroll, true)
+  assert.equal(timelineScroll(posted.mark, 'x#other', a).scroll, true)
+  assert.equal(timelineScroll(null, 'x#empty', []).scroll, false)
 })

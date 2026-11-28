@@ -297,3 +297,12 @@ export function rootRoles(memberLists) {
   }
   return roles
 }
+
+// Whether the open room's timeline should scroll to its newest post: when a room is opened, and when
+// a post arrives in it. A redraw with nothing new leaves the reader where they are.
+// prev and the returned mark are { key, lastId }.
+export function timelineScroll(prev, key, msgs) {
+  const lastId = msgs.length ? msgs[msgs.length - 1].id : null
+  const mark = { key, lastId }
+  return { mark, scroll: lastId !== null && (prev?.key !== key || prev?.lastId !== lastId) }
+}

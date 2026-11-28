@@ -403,6 +403,12 @@ PRESENCE_STATES = ("working", "idle", "gone", "resuming")
 DEFAULT_CONFIG = {"operator": "cesar", "quietMinutes": 10}
 
 
+def new_config():
+    """A first config for this machine: its user is the operator, made into a room id."""
+    op = re.sub(r"[^a-z0-9_-]+", "_", (os.environ.get("USER") or "").lower()).strip("_-")
+    return {**DEFAULT_CONFIG, "operator": op or DEFAULT_CONFIG["operator"]}
+
+
 def cmd_presence(a, root):
     check_member_id(a.id)
     d = room_dir(root, a.room)
@@ -448,7 +454,7 @@ def cmd_install(a, root):
         os.symlink(target, link)
     cfg = os.path.join(config_dir(), "config.json")
     if not os.path.exists(cfg):
-        write_atomic(cfg, DEFAULT_CONFIG)
+        write_atomic(cfg, new_config())
     print(target)
 
 
@@ -509,7 +515,7 @@ def cmd_setup(a, root):
         notes.append(f"relinked {link} to this version")
     cfg_path = os.path.join(config_dir(), "config.json")
     if not os.path.exists(cfg_path):
-        write_atomic(cfg_path, DEFAULT_CONFIG)
+        write_atomic(cfg_path, new_config())
     home = herdr_home()
     if os.path.isdir(home):
         dest = os.path.join(home, "mods", "rooms")
