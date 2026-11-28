@@ -1016,5 +1016,139 @@ t_mention_after_close_resumes_member_end_to_end() {
     && ok mention_after_close_resumes_member_end_to_end || fail mention_after_close_resumes_member_end_to_end "rc=$rc log=$(cat "$APP_FLEET_HOME/runs/r1/rooms/t1/resume.log" 2>/dev/null)"
 }
 
+# ---------- stages ----------
+
+pj_of() { jq_py "$1" < "$APP_FLEET_HOME/runs/p1/run.json"; }
+sd() { printf '# Solution design\n' > "$T/sd.md"; echo "$T/sd.md"; }
+in_channel() { jq_py "[m for m in d if m['id'] == '$2'][0].get('watchAll')" < "$APP_FLEET_HOME/runs/p1/rooms/$1/members.json" 2>/dev/null; }
+
+t_problem_run_has_all_stages() {
+  fresh
+  "$FLEET" lead p1 --repo "$REPO" --problem "x" >/dev/null 2>&1; rc=$?
+  st=$(pj_of "d['stages']"); cur=$(pj_of "d['stage']"); body=$(cat "$APP_FLEET_HOME/runs/p1/outputs/problem.md" 2>/dev/null)
+  [ "$rc" = 0 ] && [ "$st" = "['solution-design', 'architecture', 'execution', 'validation']" ] && [ "$cur" = solution-design ] \
+    && [ "$(in_channel solution-design lead)" = True ] && [ "$body" = x ] && grep -q "stages/solution-design.md" "$STUB_LOG" \
+    && ok problem_run_has_all_stages || fail problem_run_has_all_stages "rc=$rc st=$st cur=$cur body=$body"
+}
+
+t_solution_design_run_starts_at_architecture() {
+  fresh
+  "$FLEET" lead p1 --repo "$REPO" --solution-design "$(sd)" >/dev/null 2>&1; rc=$?
+  st=$(pj_of "d['stages']"); cur=$(pj_of "d['stage']")
+  [ "$rc" = 0 ] && [ "$st" = "['architecture', 'execution', 'validation']" ] && [ "$cur" = architecture ] \
+    && [ "$(in_channel architecture lead)" = True ] && [ ! -d "$APP_FLEET_HOME/runs/p1/rooms/solution-design" ] \
+    && [ -f "$APP_FLEET_HOME/runs/p1/outputs/solution-design.md" ] \
+    && ok solution_design_run_starts_at_architecture || fail solution_design_run_starts_at_architecture "rc=$rc st=$st cur=$cur"
+}
+
+t_architecture_run_unchanged() {
+  fresh
+  a=$(arch)
+  "$FLEET" lead p1 --repo "$REPO" --architecture "$a" >/dev/null 2>&1; rc=$?
+  st=$(pj_of "d['stages']"); orig=$(pj_of "d['architecture']")
+  want="You are the lead of run p1. Read the architecture at $(cd "$REPO" && pwd -P)/ARCHITECTURE.md, then plan the waves."
+  [ "$rc" = 0 ] && [ "$st" = "['execution']" ] && [ "$orig" = "$(cd "$REPO" && pwd -P)/ARCHITECTURE.md" ] \
+    && grep -q -F "$want" "$STUB_LOG" && ! grep -q "stages/execution.md" "$STUB_LOG" \
+    && ok architecture_run_unchanged || fail architecture_run_unchanged "rc=$rc st=$st orig=$orig"
+}
+
+t_architecture_with_solution_design_adds_validation() {
+  fresh
+  "$FLEET" lead p1 --repo "$REPO" --architecture "$(arch)" --solution-design "$(sd)" >/dev/null 2>&1; rc=$?
+  st=$(pj_of "d['stages']"); cur=$(pj_of "d['stage']"); ins=$(pj_of "sorted(d['inputs'])")
+  [ "$rc" = 0 ] && [ "$st" = "['execution', 'validation']" ] && [ "$cur" = execution ] && [ "$ins" = "['architecture', 'solutionDesign']" ] \
+    && grep -q "stages/execution.md" "$STUB_LOG" \
+    && ok architecture_with_solution_design_adds_validation || fail architecture_with_solution_design_adds_validation "rc=$rc st=$st ins=$ins"
+}
+
+t_inputs_copied_to_outputs() {
+  fresh
+  printf 'the problem\n' > "$T/prob.md"
+  "$FLEET" lead p1 --repo "$REPO" --problem-file "$T/prob.md" >/dev/null 2>&1; a=$?
+  rm -f "$T/prob.md"
+  "$FLEET" lead p2 --repo "$REPO" --architecture "$(arch)" --solution-design "$(sd)" >/dev/null 2>&1; b=$?
+  rm -f "$REPO/ARCHITECTURE.md" "$T/sd.md"
+  o1="$(cd "$APP_FLEET_HOME" && pwd -P)/runs/p1/outputs"; o2="$APP_FLEET_HOME/runs/p2/outputs"
+  rec=$(pj_of "d['inputs']['problem']")
+  [ "$a$b" = 00 ] && [ "$(cat "$o1/problem.md")" = "the problem" ] && grep -q "Architecture" "$o2/architecture.md" \
+    && grep -q "Solution design" "$o2/solution-design.md" && [ "$rec" = "$o1/problem.md" ] \
+    && ok inputs_copied_to_outputs || fail inputs_copied_to_outputs "codes=$a$b rec=$rec"
+}
+
+t_lead_input_rules() {
+  fresh
+  "$FLEET" lead p1 --repo "$REPO" >/dev/null 2>&1; a=$?
+  "$FLEET" lead p2 --repo "$REPO" --problem x --solution-design "$(sd)" >/dev/null 2>&1; b=$?
+  "$FLEET" lead p3 --repo "$REPO" --architecture "$(arch)" --stop-after validation >/dev/null 2>&1; c=$?
+  "$FLEET" lead p4 --repo "$REPO" --problem-file "$T/missing.md" >/dev/null 2>&1; d=$?
+  msg=$("$FLEET" lead p5 --repo "$REPO" 2>&1)
+  [ "$a$b$c$d" = 2222 ] && [ ! -d "$APP_FLEET_HOME/runs/p3" ] \
+    && [ "$msg" = "fleet: a new run needs --repo and one of --problem, --problem-file, --solution-design, --architecture (or --architecture with --solution-design)" ] \
+    && ok lead_input_rules || fail lead_input_rules "codes=$a$b$c$d msg=$msg"
+}
+
+t_stage_enters_next() {
+  fresh
+  "$FLEET" lead p1 --repo "$REPO" --problem x --stop-after execution >/dev/null 2>&1
+  out=$("$FLEET" stage p1 architecture 2>&1); a=$?
+  "$FLEET" stage p1 architecture >/dev/null 2>&1; b=$?
+  [ "$a$b" = 00 ] && [ "$out" = "stage architecture: channel #architecture" ] && [ "$(in_channel architecture lead)" = True ] \
+    && [ "$(pj_of "d['stage']")" = architecture ] && [ "$(pj_of "d['stopAfter']")" = execution ] \
+    && ok stage_enters_next || fail stage_enters_next "codes=$a$b out=$out"
+}
+
+t_stage_refuses_backwards() {
+  fresh
+  "$FLEET" lead p1 --repo "$REPO" --solution-design "$(sd)" >/dev/null 2>&1
+  "$FLEET" stage p1 execution >/dev/null 2>&1; a=$?
+  "$FLEET" stage p1 architecture >/dev/null 2>&1; b=$?
+  "$FLEET" stage p1 solution-design >/dev/null 2>&1; c=$?
+  [ "$a$b$c" = 022 ] && [ "$(pj_of "d['stage']")" = execution ] && [ ! -d "$APP_FLEET_HOME/runs/p1/rooms/solution-design" ] \
+    && ok stage_refuses_backwards || fail stage_refuses_backwards "codes=$a$b$c"
+}
+
+t_stage_refuses_unknown() {
+  fresh; seed_run r1
+  "$FLEET" stage r1 shipping >/dev/null 2>&1; a=$?
+  "$FLEET" stage r1 validation >/dev/null 2>&1; b=$?
+  [ "$a$b" = 22 ] && ok stage_refuses_unknown || fail stage_refuses_unknown "codes=$a$b"
+}
+
+# seed_run writes a run.json from before stages: no stages, stage execution.
+t_old_run_reads_as_execution() {
+  fresh; seed_run r1 t9
+  out=$("$FLEET" status r1 2>&1); a=$?
+  "$FLEET" thread open r1 t1 --template build --brief "$(brief t1)" >/dev/null 2>&1; b=$?
+  case $out in *"stages: [execution]   stop after: none"*"outputs: (none)"*) shown=1 ;; *) shown=0 ;; esac
+  [ "$a$b" = 00 ] && [ "$shown" = 1 ] && [ "$(rj_of "d['threads']['t1']['state']")" = open ] \
+    && ok old_run_reads_as_execution || fail old_run_reads_as_execution "codes=$a$b out=$out"
+}
+
+t_stage_names_reserved() {
+  fresh; seed_run r1
+  "$FLEET" thread open r1 architecture --template build --brief "$(brief x)" >/dev/null 2>&1; a=$?
+  "$FLEET" thread open r1 validation --template build --brief "$(brief x)" >/dev/null 2>&1; b=$?
+  [ "$a$b" = 22 ] && ok stage_names_reserved || fail stage_names_reserved "codes=$a$b"
+}
+
+t_status_shows_stages() {
+  fresh
+  "$FLEET" lead p1 --repo "$REPO" --solution-design "$(sd)" --stop-after execution >/dev/null 2>&1
+  out=$("$FLEET" status p1 2>&1)
+  case $out in *"  stages: [architecture] > execution > validation   stop after: execution"*"  outputs: solution-design.md"*) ok status_shows_stages ;;
+    *) fail status_shows_stages "out=$out" ;; esac
+}
+
+t_lead_prompt_names_stage_file() {
+  fresh
+  "$FLEET" lead p1 --repo "$REPO" --problem x >/dev/null 2>&1
+  lp="$APP_FLEET_HOME/runs/p1/members/lead.prompt.md"; bp=$("$FLEET" _compose p1 t1-builder builder t1 2>/dev/null | jq_py "d['prompt_path']")
+  out="$(cd "$APP_FLEET_HOME" && pwd -P)/runs/p1/outputs"
+  grep -q -F "Stage procedures: \`$PLUGIN/roster/stages/solution-design.md\`" "$lp" && grep -q -F "Stage outputs: \`$out\`" "$lp" \
+    && grep -q -F "Stage outputs: \`$out\`" "$bp" && ! grep -q "Stage procedures" "$bp" \
+    && grep -q -F "Read the stage procedure at $PLUGIN/roster/stages/solution-design.md and the input at $out/problem.md, then begin." "$STUB_LOG" \
+    && ok lead_prompt_names_stage_file || fail lead_prompt_names_stage_file "lp=$lp bp=$bp"
+}
+
 for t in $(grep -o '^t_[a-z_0-9]*' "$0"); do "$t"; done
 [ "$FAILS" = 0 ]
