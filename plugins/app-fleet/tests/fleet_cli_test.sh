@@ -1150,5 +1150,111 @@ t_lead_prompt_names_stage_file() {
     && ok lead_prompt_names_stage_file || fail lead_prompt_names_stage_file "lp=$lp bp=$bp"
 }
 
+# Stage threads: detached worktrees at the base or the integration tip, no branch of their own.
+ids_in() { jq_py "sorted(m['id'] for m in d)" < "$APP_FLEET_HOME/runs/$1/rooms/$2/members.json" 2>/dev/null; }
+
+t_solve_thread_members() {
+  fresh; seed_run r1
+  "$FLEET" thread open r1 s1 --template solve --brief "$(brief s1)" >/dev/null 2>&1; rc=$?
+  wt="$REPO/.worktrees/r1/s1"
+  head=$(git -C "$wt" rev-parse HEAD 2>/dev/null); br=$(git -C "$wt" branch --show-current 2>/dev/null)
+  mem=$(rj_of "d['threads']['s1']['members']"); rec=$(rj_of "(d['threads']['s1']['branch'], d['threads']['s1'].get('detached'))")
+  [ "$rc" = 0 ] && [ "$head" = "$(git -C "$REPO" rev-parse main)" ] && [ -z "$br" ] && [ -z "$(git -C "$REPO" branch --list 'fleet/r1/s1')" ] \
+    && [ "$mem" = "['s1-problem-analyst', 's1-solution-ideator', 's1-solution-evaluator']" ] && [ "$rec" = "(None, True)" ] \
+    && ok solve_thread_members || fail solve_thread_members "rc=$rc head=$head br=$br mem=$mem rec=$rec"
+}
+
+t_accept_thread_at_integration_tip() {
+  fresh; seed_run r1
+  git -C "$REPO" branch fleet/r1/integration main
+  wtmp="$T/int"; git -C "$REPO" worktree add -q "$wtmp" fleet/r1/integration
+  (cd "$wtmp" && echo z > z.txt && git add z.txt && git -c user.email=t@t -c user.name=t commit -qm z)
+  git -C "$REPO" worktree remove "$wtmp"
+  "$FLEET" thread open r1 a1 --template accept --brief "$(brief a1)" >/dev/null 2>&1; rc=$?
+  wt="$REPO/.worktrees/r1/a1"
+  head=$(git -C "$wt" rev-parse HEAD 2>/dev/null); br=$(git -C "$wt" branch --show-current 2>/dev/null)
+  [ "$rc" = 0 ] && [ "$head" = "$(git -C "$REPO" rev-parse fleet/r1/integration)" ] && [ "$head" != "$(git -C "$REPO" rev-parse main)" ] \
+    && [ -z "$br" ] && [ "$(rj_of "d['threads']['a1'].get('detached')")" = True ] \
+    && ok accept_thread_at_integration_tip || fail accept_thread_at_integration_tip "rc=$rc head=$head br=$br"
+}
+
+t_component_task_name_limit() {
+  fresh; seed_run r1
+  out=$("$FLEET" thread open r1 abcdefghijk --template component --brief "$(brief x)" 2>&1); a=$?
+  "$FLEET" thread open r1 abcdefghij --template component --brief "$(brief y)" >/dev/null 2>&1; b=$?
+  case $out in *"at most 10 characters"*) said=1 ;; *) said=0 ;; esac
+  [ "$a$b" = 20 ] && [ "$said" = 1 ] && [ ! -e "$REPO/.worktrees/r1/abcdefghijk" ] \
+    && [ "$(rj_of "d['threads']['abcdefghij']['members']")" = "['abcdefghij-component-architect', 'abcdefghij-architecture-reviewer']" ] \
+    && ok component_task_name_limit || fail component_task_name_limit "codes=$a$b out=$out"
+}
+
+t_members_join_current_stage_channel() {
+  fresh
+  "$FLEET" lead p1 --repo "$REPO" --problem x >/dev/null 2>&1
+  "$FLEET" stage p1 architecture >/dev/null 2>&1; a=$?
+  "$FLEET" thread open p1 sys1 --template system --brief "$(brief sys1)" >/dev/null 2>&1; b=$?
+  arch=$(ids_in p1 architecture); sd=$(ids_in p1 solution-design)
+  [ "$a$b" = 00 ] && case $arch in *sys1-system-architect*) true ;; *) false ;; esac \
+    && case $sd in *sys1-*) false ;; *) true ;; esac \
+    && ok members_join_current_stage_channel || fail members_join_current_stage_channel "codes=$a$b arch=$arch sd=$sd"
+}
+
+t_review_bar_in_new_reviewer_prompts() {
+  fresh; seed_run r1
+  first_line=$(head -1 "$PLUGIN/roster/policy/review-bar.md"); miss=""
+  for p in solution-reviewer architecture-reviewer system-verifier security-reviewer; do
+    prompt=$("$FLEET" _compose r1 "t1-$p" "$p" t1 2>/dev/null | jq_py "d['prompt_path']")
+    grep -q -F "$first_line" "$prompt" 2>/dev/null || miss="$miss $p"
+  done
+  prompt=$("$FLEET" _compose r1 t1-builder builder t1 2>/dev/null | jq_py "d['prompt_path']")
+  grep -q -F "$first_line" "$prompt" && miss="$miss builder(has it)"
+  [ -z "$miss" ] && ok review_bar_in_new_reviewer_prompts || fail review_bar_in_new_reviewer_prompts "missing:$miss"
+}
+
+t_triage_rules_in_security_and_lead_prompts() {
+  fresh
+  "$FLEET" lead p1 --repo "$REPO" --problem x >/dev/null 2>&1
+  first_line=$(head -1 "$PLUGIN/roster/policy/triage-rules.md")
+  sp=$("$FLEET" _compose p1 t1-security-reviewer security-reviewer t1 2>/dev/null | jq_py "d['prompt_path']")
+  rp=$("$FLEET" _compose p1 t1-reviewer reviewer t1 2>/dev/null | jq_py "d['prompt_path']")
+  grep -q -F "$first_line" "$sp" && grep -q -F "$first_line" "$APP_FLEET_HOME/runs/p1/members/lead.prompt.md" \
+    && ! grep -q -F "$first_line" "$rp" \
+    && ok triage_rules_in_security_and_lead_prompts || fail triage_rules_in_security_and_lead_prompts "sp=$sp rp=$rp"
+}
+
+t_acceptance_tester_may_run_verify() {
+  fresh; seed_run r1
+  "$FLEET" config r1 verify "make verify" >/dev/null 2>&1; "$FLEET" config r1 teardown "make down" >/dev/null 2>&1
+  settings=$("$FLEET" _compose r1 a1-acceptance-tester acceptance-tester a1 2>/dev/null | jq_py "d['settings_path']")
+  got=$(jq_py "sorted(d['permissions']['allow'])" < "$settings")
+  case $got in *"Bash(make down)"*"Bash(make verify)"*) ok acceptance_tester_may_run_verify ;; *) fail acceptance_tester_may_run_verify "got $got" ;; esac
+}
+
+t_cleanup_removes_clean_detached() {
+  fresh; seed_run r1
+  "$FLEET" thread open r1 s1 --template solve --brief "$(brief s1)" >/dev/null 2>&1
+  "$FLEET" cleanup r1 >/dev/null 2>&1; rc=$?
+  [ "$rc" = 0 ] && [ ! -e "$REPO/.worktrees/r1/s1" ] && ! git -C "$REPO" worktree list | grep -q "/r1/s1" \
+    && ok cleanup_removes_clean_detached || fail cleanup_removes_clean_detached "rc=$rc"
+}
+
+t_cleanup_keeps_dirty_detached() {
+  fresh; seed_run r1
+  "$FLEET" thread open r1 sec1 --template security --brief "$(brief sec1)" >/dev/null 2>&1
+  wt="$REPO/.worktrees/r1/sec1"; echo notes > "$wt/notes.md"
+  out=$("$FLEET" cleanup r1 --all 2>&1); rc=$?
+  case $out in *"(worktree kept: uncommitted changes in $wt)"*) said=1 ;; *) said=0 ;; esac
+  [ "$rc" = 0 ] && [ -f "$wt/notes.md" ] && [ "$said" = 1 ] \
+    && ok cleanup_keeps_dirty_detached || fail cleanup_keeps_dirty_detached "rc=$rc out=$out"
+}
+
+t_failed_open_removes_detached_worktree() {
+  fresh; seed_run r1; export STUB_HC_RUN_FAIL_AT=1
+  "$FLEET" thread open r1 a1 --template accept --brief "$(brief a1)" >/dev/null 2>&1; rc=$?
+  [ "$rc" = 4 ] && [ ! -e "$REPO/.worktrees/r1/a1" ] && ! git -C "$REPO" worktree list | grep -q "/r1/a1" \
+    && [ "$(rj_of "list(d['threads'])")" = "[]" ] \
+    && ok failed_open_removes_detached_worktree || fail failed_open_removes_detached_worktree "rc=$rc"
+}
+
 for t in $(grep -o '^t_[a-z_0-9]*' "$0"); do "$t"; done
 [ "$FAILS" = 0 ]
