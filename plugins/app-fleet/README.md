@@ -82,7 +82,7 @@ fleet lead myrun-2 --repo ~/repos/myproj --base fleet/myrun/integration --soluti
 | Command | What it does |
 |---|---|
 | `fleet lead <run> --repo P (--problem T \| --problem-file F \| --solution-design F \| --architecture F) [--stop-after S] [--base B] [--verify C] [--teardown C] [--try C]` | Starts a run at the stage its input names (see "Stages") (channel, Herdr space, lead tab, rooms tab). Run it again to resume: it selects a running lead, restarts a crashed one in its shell, or opens a new lead tab; it reopens a closed rooms tab and gives a tab to any member whose parent ended. |
-| `fleet thread open <run> <task> --template T --brief F [--from <task>] [--wave N]` | Opens a thread: a worktree on `fleet/<run>/<task>`, a room, its members (named `<task>-<persona>`, as sub-agents under the lead) and the brief. Task names are at most 21 characters. |
+| `fleet thread open <run> <task> --template T --brief F [--from <task>] [--wave N]` | Opens a thread: a worktree on `fleet/<run>/<task>` (the stage templates instead get a detached worktree at the base or the integration tip, and no branch), a room, its members (named `<task>-<persona>`, as sub-agents under the lead) and the brief. A task name is at most `min(21, 32 - (longest persona + 1))` characters for its template (see "Max task" below), so the member ids fit Herdr's 32-character terminal names; a judge's is at most 32. |
 | `fleet thread close <run> <task>` | Ends the members' terminals and removes the worktree if its branch is merged. The room stays open, so you can still ask its members questions. Closing a closed thread ends any resumed member again. |
 | `fleet thread end <run> <task> <member>` | Ends one member's live terminal and marks it gone in its rooms (the room's `end` button runs this). |
 | `fleet thread resume <run> <task> <member>` | Starts an ended member again in its own Claude session (`--resume`), in the folder it started in (a removed build or fix worktree is recreated from its branch). Refuses (exit 3) if the room is archived or the thread is from before sessions were recorded; does nothing if the member is still live. You rarely run it yourself: see "Asking an ended member". |
@@ -98,13 +98,22 @@ fleet lead myrun-2 --repo ~/repos/myproj --base fleet/myrun/integration --soluti
 
 Templates (`roster/templates.json`):
 
-| Template | Members |
-|---|---|
-| `build`, `fix` | builder + reviewer |
-| `research` | researcher |
-| `verify` | runner |
-| `judge` | judge, in a room `judge-<task>` beside a deadlocked thread |
-| `curate` | curator |
+| Template | Members | Worktree | Max task |
+|---|---|---|---|
+| `build`, `fix` | builder + reviewer | own branch `fleet/<run>/<task>` | 21 |
+| `research` | researcher | own branch `fleet/<run>/<task>` | 21 |
+| `verify` | runner | the integration worktree | 21 |
+| `judge` | judge, in a room `judge-<task>` beside a deadlocked thread | the deadlocked thread's | 32 |
+| `curate` | curator | the integration worktree | 21 |
+| `solve` | problem-analyst + solution-ideator + solution-evaluator | detached at base | 13 |
+| `design-review` | solution-reviewer | detached at base | 14 |
+| `system` | system-architect | detached at base | 15 |
+| `component` | component-architect + architecture-reviewer | detached at base | 10 |
+| `accept` | acceptance-tester | detached at the integration tip | 14 |
+| `sysverify` | system-verifier | detached at the integration tip | 16 |
+| `security` | security-reviewer | detached at the integration tip | 14 |
+
+The seven stage templates (`solve` through `security`, set by `WORKTREE_MODE` in `fleet_lib.py`) make no branch.
 
 ## Layout
 
