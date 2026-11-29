@@ -4,5 +4,12 @@
   "research": ["researcher"],
   "verify": ["runner"],
   "judge": ["judge"],
-  "curate": ["curator"]
+  "curate": ["curator"],
+  "solve": ["problem-analyst", "solution-ideator", "solution-evaluator"],
+  "design-review": ["solution-reviewer"],
+  "system": ["system-architect"],
+  "component": ["component-architect", "architecture-reviewer"],
+  "accept": ["acceptance-tester"],
+  "sysverify": ["system-verifier"],
+  "security": ["security-reviewer"]
 }

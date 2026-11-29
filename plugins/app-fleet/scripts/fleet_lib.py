@@ -248,7 +248,10 @@ def cmd_roster_check(a):
 # ---------- composing a member ----------
 
 MEMORY_CAP = 4096
-REVIEW_BAR_PERSONAS = ("reviewer", "judge")
+REVIEW_BAR_PERSONAS = ("reviewer", "judge", "solution-reviewer", "architecture-reviewer", "system-verifier",
+                       "security-reviewer")
+TRIAGE_PERSONAS = ("security-reviewer", "lead")
+VERIFY_PERSONAS = ("runner", "acceptance-tester")
 
 
 def _read(path):
@@ -271,6 +274,8 @@ def compose_member(run, member_id, persona_name, task, worktree=None, room_name=
     parts = [p["body"], _read(os.path.join(roster_dir(), "norms.md"))]
     if persona_name in REVIEW_BAR_PERSONAS:
         parts.append(_read(os.path.join(roster_dir(), "policy", "review-bar.md")))
+    if persona_name in TRIAGE_PERSONAS:
+        parts.append(_read(os.path.join(roster_dir(), "policy", "triage-rules.md")))
     memory = _read(os.path.join(home(), "memory", persona_name, "MEMORY.md"))
     if memory:
         parts.append("## What earlier runs taught this role\n\n" + memory.encode()[:MEMORY_CAP].decode("utf-8", "ignore"))
@@ -296,7 +301,7 @@ def compose_member(run, member_id, persona_name, task, worktree=None, room_name=
     if persona_name == "curator":
         dirs.append(os.path.join(home(), "memory"))
     allow = ["Bash(room *)", *[f"Edit(/{x}/**)" for x in dirs], *extra_allow]
-    if persona_name == "runner":
+    if persona_name in VERIFY_PERSONAS:
         for k in ("verify", "teardown"):
             if run.get(k):
                 allow += [f"Bash({run[k]})", f"Bash({run[k]} *)"]
@@ -356,6 +361,10 @@ def ensure_integration(run):
 
 TRUST_MSG = "trust this folder"
 MAX_TASK = 21
+# Templates whose threads work in a detached worktree of their own, at the base or the integration tip,
+# and make no branch. Templates not listed keep a branch of their own (or an existing folder).
+WORKTREE_MODE = {"solve": "base", "design-review": "base", "system": "base", "component": "base",
+                 "accept": "tip", "sysverify": "tip", "security": "tip"}
 
 
 def term_info(term):
@@ -471,7 +480,8 @@ def cmd_thread_open(a):
     task = check_name("task", a.task)
     # Member ids name terminals, which Herdr caps at 32 characters: <task>-<persona> for most
     # templates, the bare task (judge-<task>) for a judge.
-    limit = 32 if a.template == "judge" else MAX_TASK
+    personas = templates().get(a.template) or []
+    limit = 32 if a.template == "judge" else min(MAX_TASK, 32 - max((len(p) + 1 for p in personas), default=0))
     if len(task) > limit:
         raise Refused(f"fleet: task names are at most {limit} characters ({task!r} has {len(task)})", 2)
     reserved = set(RESERVED_TASKS) | set(STAGES) | {run["stage"], "rooms", operator()}
@@ -549,8 +559,13 @@ def open_thread(run, task, template, brief_src, from_task, wave, made, folder=No
     op = operator()
     ensure_integration(run)
     room_name = task
+    mode = WORKTREE_MODE.get(template)
     if folder:  # verify and judge threads use an existing worktree and make no branch
         wt, branch = folder, None
+    elif mode:  # a detached worktree at the base or the integration tip, no branch
+        wt, branch = os.path.join(wt_root(run), task), None
+        git(run["repo"], "worktree", "add", "--detach", wt, run["base"] if mode == "base" else run["integration"])
+        made["worktree"] = wt
     else:
         wt = os.path.join(wt_root(run), task)
         branch = f"fleet/{run['run']}/{task}"
@@ -579,6 +594,8 @@ def open_thread(run, task, template, brief_src, from_task, wave, made, folder=No
     room(run, "post", room_name, "--as", "lead", "--link", dest, root_post(task, brief_text, ids, dest))
     run["threads"][task] = {"template": template, "room": room_name, "branch": branch, "worktree": wt,
                             "terminals": terms, "sessions": sessions, "members": ids, "state": "open", "wave": wave}
+    if mode and not folder:
+        run["threads"][task]["detached"] = True
     save_run(run)
     # Only now: a mention of a member with a resume command that hasn't checked in yet (the root
     # post above) would start `thread resume` for nothing.
@@ -609,6 +626,14 @@ def changes(wt, untracked=True):
 
 def remove_if_done(run, t):
     """Remove a thread's worktree only when its branch is merged and nothing in it is uncommitted."""
+    if t.get("detached") and not t.get("branch"):  # a detached thread: nothing to merge, keep uncommitted work
+        wt = t.get("worktree") or ""
+        if not os.path.isdir(wt):
+            return ""
+        if changes(wt):
+            return f" (worktree kept: uncommitted changes in {wt})"
+        git(run["repo"], "worktree", "remove", wt, check=False)
+        return ""
     if not t.get("branch") or not os.path.isdir(t.get("worktree") or ""):
         return ""
     if not branch_exists(run["repo"], t["branch"]):
@@ -746,10 +771,12 @@ def cmd_cleanup(a):
             for mid in t.get("members", []):
                 end_member(run, task, t, mid)
     for task, t in run["threads"].items():
-        remove_if_done(run, t)  # also catches threads closed unmerged and merged later through a follow-up
+        note = remove_if_done(run, t)  # also catches threads closed unmerged and merged later through a follow-up
         if t.get("branch") and branch_exists(run["repo"], t["branch"]) and is_merged(run, t["branch"]):
             if not os.path.isdir(t.get("worktree") or ""):
                 git(run["repo"], "branch", "-D", t["branch"], check=False)  # merged into integration, checked above
+        if note and t.get("detached"):
+            print(f"#{task}{note}")
     if a.all:
         if os.path.isdir(integration_wt(run)):
             git(run["repo"], "worktree", "remove", "--force", integration_wt(run), check=False)
