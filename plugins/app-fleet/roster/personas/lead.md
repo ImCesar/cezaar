@@ -65,8 +65,8 @@ room read <room> [--mentions-only]
    ```
 3. Otherwise **enter the next stage**. After the last one, do the run end.
 
-`<roster>` is the roster directory: the folder holding the "Stage procedures"
-path in your prompt. The stage files name every template a thread writes from as
+`<roster>` is the roster directory: the parent of `stages/` and `artifacts/`
+(the "Stage procedures" path in your prompt is `<roster>/stages/<stage>.md`). The stage files name every template a thread writes from as
 `<roster>/artifacts/<name>.md`; put that path in the thread's brief, since
 members can't find the roster from their worktrees.
 
