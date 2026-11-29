@@ -223,6 +223,11 @@ def templates():
         return json.load(fh)
 
 
+ROSTER_ARTIFACTS = ("problem", "problem-statement", "solution-options", "solution-recommendation", "solution-design",
+                    "system-architecture", "build-spec", "architecture", "acceptance-results", "findings",
+                    "validation-report")
+
+
 def cmd_roster_check(a):
     problems = []
     try:
@@ -238,11 +243,15 @@ def cmd_roster_check(a):
             continue
         if not p["model"] or not p["effort"]:
             problems.append(f"persona {n} has no model or effort")
-    if not os.path.exists(os.path.join(roster_dir(), "norms.md")):
-        problems.append("missing norms.md")
+    required = ["norms.md", os.path.join("policy", "triage-rules.md")]
+    required += [os.path.join("stages", f"{s}.md") for s in STAGES]
+    required += [os.path.join("artifacts", f"{n}.md") for n in ROSTER_ARTIFACTS]
+    for rel in required:
+        if not os.path.exists(os.path.join(roster_dir(), rel)):
+            problems.append(f"missing {rel}")
     if problems:
         raise Refused("fleet: roster problems: " + "; ".join(problems), 3)
-    print(f"roster ok: {len(names)} personas, {len(tpl)} templates")
+    print(f"roster ok: {len(names)} personas, {len(tpl)} templates, {len(STAGES)} stages")
 
 
 # ---------- composing a member ----------

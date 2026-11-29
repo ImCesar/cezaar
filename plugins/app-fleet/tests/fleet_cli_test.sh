@@ -63,6 +63,22 @@ t_roster_check_catches_missing_persona() {
   [ "$rc" = 3 ] && [ "$named" = 1 ] && ok roster_check_catches_missing_persona || fail roster_check_catches_missing_persona "rc=$rc out=$out"
 }
 
+t_roster_check_requires_stage_files() {
+  fresh
+  cp -R "$PLUGIN/roster" "$T/roster" 2>/dev/null && rm -f "$T/roster/stages/validation.md"
+  out=$(APP_FLEET_ROSTER="$T/roster" "$FLEET" roster check 2>&1); rc=$?
+  case $out in *stages/validation.md*) named=1 ;; *) named=0 ;; esac
+  [ "$rc" = 3 ] && [ "$named" = 1 ] && ok roster_check_requires_stage_files || fail roster_check_requires_stage_files "rc=$rc out=$out"
+}
+
+t_roster_check_requires_artifacts() {
+  fresh
+  cp -R "$PLUGIN/roster" "$T/roster" 2>/dev/null && rm -f "$T/roster/artifacts/build-spec.md"
+  out=$(APP_FLEET_ROSTER="$T/roster" "$FLEET" roster check 2>&1); rc=$?
+  case $out in *artifacts/build-spec.md*) named=1 ;; *) named=0 ;; esac
+  [ "$rc" = 3 ] && [ "$named" = 1 ] && ok roster_check_requires_artifacts || fail roster_check_requires_artifacts "rc=$rc out=$out"
+}
+
 t_personas_have_no_old_verbs() {
   fresh
   hits=$(grep -l -E 'herdr-fleet\.sh|herdr agent|\bawait\b|\btell\b|report\.md freshness|FLEET_HOME' "$PLUGIN"/roster/personas/*.md "$PLUGIN"/roster/norms.md 2>/dev/null)
