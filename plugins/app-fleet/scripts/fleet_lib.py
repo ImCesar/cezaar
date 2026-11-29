@@ -297,8 +297,9 @@ def compose_member(run, member_id, persona_name, task, worktree=None, room_name=
         f"- Your brief: `{brief}`. Write your report to `{report}`.",
         f"- The lead is `lead`; the operator is `{operator()}`.",
         f"- Stage outputs: `{outputs_dir(run)}`.",
-        *([f"- Stage procedures: `{roster_dir()}/stages/{run['stage']}.md`; read the current stage's file whenever "
-           "you enter a stage."] if persona_name == "lead" else []),
+        *([f"- Stage procedures: `{roster_dir()}/stages/{run['stage']}.md` (the stage the run was at when you "
+           "started); each other stage's file is beside it, `<stage>.md`. Read a stage's file whenever you enter it.",
+           f"- The roster (`<roster>`): `{roster_dir()}`."] if persona_name == "lead" else []),
     ]))
     prompt_path = os.path.join(members, f"{member_id}.prompt.md")
     with open(prompt_path, "w") as fh:

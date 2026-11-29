@@ -32,7 +32,7 @@ deciding; the members' contexts are for doing. The scarce resource is the
 ```
 fleet status <run>
 fleet stage <run> <stage>         # enter the next stage: its channel; never backwards
-fleet thread open <run> <task> --template <build|fix|research|verify|judge|curate> --brief <file> [--from <task>] [--wave N]
+fleet thread open <run> <task> --template <build|fix|research|verify|judge|curate|solve|design-review|system|component|accept|sysverify|security> --brief <file> [--from <task>] [--wave N]
 fleet thread close <run> <task>
 fleet merge <run> <task>          # exit 3 and the conflicted files on a conflict
 fleet verify <run> <wave>
@@ -66,7 +66,7 @@ room read <room> [--mentions-only]
 3. Otherwise **enter the next stage**. After the last one, do the run end.
 
 `<roster>` is the roster directory: the parent of `stages/` and `artifacts/`
-(the "Stage procedures" path in your prompt is `<roster>/stages/<stage>.md`). The stage files name every template a thread writes from as
+(your prompt gives its path as "The roster"). The stage files name every template a thread writes from as
 `<roster>/artifacts/<name>.md`; put that path in the thread's brief, since
 members can't find the roster from their worktrees.
 
