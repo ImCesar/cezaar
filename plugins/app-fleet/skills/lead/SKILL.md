@@ -1,6 +1,6 @@
 ---
 name: lead
-description: Use when the operator wants to start or resume an app-fleet run, the fleet on the Herdr app where agents work in rooms (a channel per stage, a thread per task). Invoked as /app-fleet:lead <run> --repo <path> --architecture <file.md> [--verify "<cmd>"] [--teardown "<cmd>"] [--try "<cmd>"], or /app-fleet:lead <run> to resume.
+description: Use when the operator wants to start or resume an app-fleet run, the fleet on the Herdr app where agents work in rooms (a channel per stage, a thread per task). Invoked as /app-fleet:lead <run> --repo <path> (--problem "<text>" | --problem-file <f> | --solution-design <f> | --architecture <file.md>) [--stop-after <stage>] [--verify "<cmd>"] [--teardown "<cmd>"] [--try "<cmd>"], or /app-fleet:lead <run> to resume.
 ---
 
 # Start or resume an app-fleet run
@@ -14,13 +14,18 @@ This skill only starts things. The lead is a separate Claude session that `fleet
 2. **For a new run,** you need:
    - a run name (a-z, 0-9, `-`, `_`);
    - the repo path;
-   - the architecture file: any markdown document that describes the work;
+   - exactly one input, which sets where the run starts:
+     - `--problem "<text>"` or `--problem-file <f>`: the problem; runs all four stages (solution-design, architecture, execution, validation);
+     - `--solution-design <f>`: a chosen solution with numbered criteria; starts at architecture;
+     - `--architecture <f>`: any markdown document that describes the work; runs execution only, as before (add `--solution-design <f>` to go on to validation);
+   - optionally `--stop-after <stage>`, to have the lead pause after that stage until the operator says go in its channel;
    - optionally the full-suite command (`--verify`) and the cleanup command (`--teardown`);
    - optionally how the operator tries the merged work live before it merges (`--try`), for work they need to see in an app, such as the Rooms panel (`plugins/rooms/scripts/room herdr-install --panel-only`).
 
    Ask for whatever the operator hasn't given, then run:
    ```sh
-   fleet lead <run> --repo <path> --architecture <file.md> --verify "<cmd>" --teardown "<cmd>" [--try "<cmd>"]
+   fleet lead <run> --repo <path> --problem "<text>" --verify "<cmd>" --teardown "<cmd>" [--try "<cmd>"] [--stop-after <stage>]
+   # or --problem-file <f>, --solution-design <f>, or --architecture <file.md> in place of --problem
    ```
 3. **For an existing run** (after a crash, a `/clear`, or a compacted lead), run `fleet lead <run>`. It selects a running lead, restarts a crashed one in its shell (resuming its session), or opens a new lead tab. The lead first reads `fleet status` and the channel. Nothing is reset.
 4. **Tell the operator** where things are:
