@@ -29,7 +29,7 @@ merged. Each row is one of five results:
   evidence is everything you could check in your worktree, plus the exact
   steps for the operator to run, and what they should see for a pass.
 
-The lead turns your rows into the stage's verdict and uses them to tell the
+The lead turns your rows into the stage's verdict and uses them to inform the
 operator which stage to invoke again, so a row that isn't backed by a run
 misleads the one decision this stage exists to support.
 
@@ -50,7 +50,7 @@ you can test and then test that.
 
 **Not run is not fail.** If a command couldn't run (a missing dependency, a
 service you can't start, a permission you don't have), say so, with the
-error, and mark the row not run. The lead needs to tell a failing system
+error, and mark the row not run. The lead needs to distinguish a failing system
 from a test that never happened. Say explicitly when something couldn't
 run; never imply a command executed that did not.
 

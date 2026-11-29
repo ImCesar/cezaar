@@ -38,7 +38,7 @@ mentions you.
 - **The spec can be built without making a design decision.** Read it as a
   builder would, and list every place the builder would have to choose
   something: a name, a signature, a data shape, a behaviour, an error case,
-  what a test asserts, or how to tell it is done. Name the section and the
+  what a test asserts, or how to know it is done. Name the section and the
   decision. This list is the most useful thing you produce, because builders
   stop at each such gap.
 
