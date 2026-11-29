@@ -60,6 +60,8 @@ A session takes part only when `ROOM_ID` is set and the session is interactive. 
 
 `room join <room> lead --watch-all` makes a member, usually the orchestrator, wake on mentions in every room under the root and run the silence check. That check posts "went quiet" when a member's heartbeat is over 2 minutes old, or when it has been idle with no post for `quietMinutes` (default 10). After the Mac sleeps it waits 3 minutes before judging anyone.
 
+The same check watches the operator's questions. When a post that names the operator (`@<operator>`) has had no reply from the operator in that room for `quietMinutes`, it posts one reminder there as `rooms`: `@<operator> still waiting on you: <who> asked in #<room> <N> min ago: <first line>`. That reminder notifies again and keeps the room under needs-you. `room waiting [--json]` lists every such unanswered question under the root, one line per room: who asked, when, the first line, and how many asks are waiting. Reminders don't count as asks.
+
 ### Resuming members who have ended
 
 A member can carry a Claude session id and a resume command:

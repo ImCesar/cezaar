@@ -1272,5 +1272,33 @@ t_failed_open_removes_detached_worktree() {
     && ok failed_open_removes_detached_worktree || fail failed_open_removes_detached_worktree "rc=$rc"
 }
 
+t_wait_returns_an_unanswered_operator_question() {
+  fresh; seed_run r1
+  export ROOMS_ROOT="$APP_FLEET_HOME/runs/r1/rooms"
+  room create solve --member a:x >/dev/null 2>&1
+  room post solve --as a "@cesar — **HELD: pick one.**
+details" >/dev/null 2>&1
+  out=$("$FLEET" wait r1 --poll 1 2>&1); rc=$?
+  st=$("$FLEET" status r1 2>&1)
+  unset ROOMS_ROOT
+  printf '%s' "$out" | grep -q '^waiting on cesar:' && printf '%s' "$out" | grep -q '^  #solve a .*HELD: pick one' \
+    && printf '%s' "$st" | grep -q '^  waiting on cesar: #solve a ' && [ "$rc" = 0 ] \
+    && ok wait_returns_an_unanswered_operator_question || fail wait_returns_an_unanswered_operator_question "rc=$rc out=$out st=$st"
+}
+
+t_wait_reports_a_stall() {
+  fresh; seed_run r1
+  export ROOMS_ROOT="$APP_FLEET_HOME/runs/r1/rooms"
+  room create solve --member a:x >/dev/null 2>&1
+  room post solve --as a "@cesar go?" >/dev/null 2>&1
+  room post solve --as cesar "@a go" >/dev/null 2>&1
+  touch -t 202001010000 "$ROOMS_ROOT/solve/log.jsonl"
+  out=$("$FLEET" wait r1 --poll 1 --stall 1 2>&1); rc=$?
+  st=$("$FLEET" status r1 2>&1)
+  unset ROOMS_ROOT
+  [ "$rc" = 4 ] && printf '%s' "$out" | grep -q 'no post in any room of run r1 for' && ! printf '%s' "$st" | grep -q 'waiting on' \
+    && ok wait_reports_a_stall || fail wait_reports_a_stall "rc=$rc out=$out"
+}
+
 for t in $(grep -o '^t_[a-z_0-9]*' "$0"); do "$t"; done
 [ "$FAILS" = 0 ]

@@ -1256,11 +1256,61 @@ def cmd_status(a):
     except OSError:
         files = []
     print(f"  outputs: {', '.join(files) or '(none)'}")
+    for w in operator_waiting(run):
+        print(f"  waiting on {operator()}: {waiting_line(w)}")
     if not rows:
         print("  no threads yet")
     for r in rows:
         people = ", ".join(f"{m['id']} {m['state']}" for m in r["members"])
         print(f"  #{r['task']:<20} {r['template']:<9} {r['state']:<7} {r['messages']:>3} msgs  {people}")
+
+
+def operator_waiting(run):
+    """Questions to the operator nobody has answered, across the run's rooms (`room waiting`)."""
+    if not os.path.isdir(rooms_root(run)):
+        return []
+    r = room(run, "waiting", "--json", check=False)
+    try:
+        return json.loads(r.stdout or "[]") if r.returncode == 0 else []
+    except ValueError:
+        return []
+
+
+def waiting_line(w):
+    first = (w["text"].strip().splitlines() or [""])[0]
+    more = f" ({w['asks']} asks)" if w.get("asks", 1) > 1 else ""
+    return f"#{w['room']} {w['from']} {str(w['ts'])[:19]}: {first}{more}"
+
+
+def last_post_age(run):
+    """Seconds since the newest post in any room of the run, or None with no rooms yet."""
+    newest = None
+    root = rooms_root(run)
+    for name in (os.listdir(root) if os.path.isdir(root) else []):
+        log = os.path.join(root, name, "log.jsonl")
+        if os.path.isfile(log):
+            newest = max(newest or 0, os.path.getmtime(log))
+    return None if newest is None else time.time() - newest
+
+
+def cmd_wait(a):
+    """Block until the run needs the operator (exit 0) or nothing has been posted for --stall minutes (exit 4).
+    For a session driving a run for the operator: it reads the rooms' state each time, so it can't miss an ask."""
+    run = load_run(a.run)
+    op = operator()
+    while True:
+        rows = operator_waiting(run)
+        if rows:
+            print(f"waiting on {op}:")
+            for w in rows:
+                print("  " + waiting_line(w))
+            print(f"answer in the room: room post <room> --as {op} \"@<asker> ...\" (ROOMS_ROOT={rooms_root(run)})")
+            return
+        age = last_post_age(run)
+        if age is not None and age > a.stall * 60:
+            raise Refused(f"fleet: no post in any room of run {run['run']} for {int(age // 60)} min, and nothing "
+                          f"waits on {op}: see fleet status {run['run']}", 4)
+        time.sleep(a.poll)
 
 
 # ---------- entry ----------
@@ -1355,6 +1405,12 @@ def parser():
     ld.add_argument("--teardown")
     ld.add_argument("--try", dest="try_", metavar="CMD", help="how the operator tries the merged work live (fleet try)")
     ld.set_defaults(fn=cmd_lead, locks=True)
+
+    wt = sub.add_parser("wait", help="block until the run needs the operator (exit 0) or stalls (exit 4)")
+    wt.add_argument("run")
+    wt.add_argument("--stall", type=float, default=15, metavar="MIN", help="minutes with no post that count as a stall")
+    wt.add_argument("--poll", type=float, default=30, metavar="SEC")
+    wt.set_defaults(fn=cmd_wait)
 
     sg = sub.add_parser("stage", help="enter the run's next stage: its channel, the lead watching it")
     sg.add_argument("run")

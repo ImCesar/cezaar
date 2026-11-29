@@ -91,7 +91,8 @@ fleet lead myrun-2 --repo ~/repos/myproj --base fleet/myrun/integration --soluti
 | `fleet curate <run> [--note L]...` | Opens the stage's curate thread. Fleet writes the brief from the run: every thread log and report, and the memory file of each role that took part. `--note` adds a candidate lesson. |
 | `fleet try <run>` | Runs the run's `try` command in the integration worktree, so you can use the merged work live before it reaches your branch (for this repo's Rooms panel: `plugins/rooms/scripts/room herdr-install --panel-only`). The lead runs it before reporting done. |
 | `fleet stage <run> <stage>` | Enters the run's next stage: creates its channel with the lead watching. Refuses to go backwards. The lead runs it. |
-| `fleet status <run> [--json]` | Shows the stages, the current stage, `stop after`, the outputs, and threads and their members' working, idle or gone state. |
+| `fleet status <run> [--json]` | Shows the stages, the current stage, `stop after`, the outputs, a `waiting on <operator>` line for each question to you nobody has answered (`room waiting`), and threads and their members' working, idle or gone state. |
+| `fleet wait <run> [--stall MIN] [--poll SEC]` | Blocks until the run needs the operator, then prints each unanswered question and exits 0. Exits 4 if no room has had a post for `--stall` minutes (default 15) and nothing waits on the operator. It reads the rooms each time, so it can't miss a question. Use it when a session drives a run on the operator's behalf. |
 | `fleet config <run> maxThreads\|verify\|teardown\|try <value>` | Changes a run setting. |
 | `fleet cleanup <run> [--all]` | Closes every thread. `--all` also removes the integration worktree and the space, but always keeps the integration branch. |
 | `fleet roster check` | Checks that every template persona exists with a model and effort, and that the stage procedures, artifact templates and policies are there. |

@@ -36,3 +36,5 @@ This skill only starts things. The lead is a separate Claude session that `fleet
    - The run's result is the branch `fleet/<run>/integration`, left for them to merge or open a PR from.
 
 Do not lead the run from this session, and do not relay messages between rooms.
+
+If the operator asks this session to look after the run for them (answer its questions, tell them when it's done), wait with `fleet wait <run>` in the background, never a watcher of your own. It returns as soon as anything in the run waits on the operator (exit 0, the questions printed) and exits 4 when the run stalls. Each time it returns, answer or report, then start it again. Never count posts to decide whether something is new.

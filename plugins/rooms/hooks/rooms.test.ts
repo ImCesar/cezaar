@@ -403,3 +403,27 @@ test('a waiting member who was never asked is not reported', async ($: any, on: 
   await clock.advance(120_000)
   expect(systemPosts(w).map(a => a.join(' ')).filter(t => t.includes('b went quiet')).length).toBe(0)
 })
+
+test('an operator question unanswered past quietMinutes gets one reminder, sent as rooms', async ($: any, on: any) => {
+  const clock = mock.clock(on, { now: T })
+  const w = leadWorld(on, 'lead', line('20261123T055000.000000Z-aaaaaa', 'a', '@cesar which option?\nmore', ['cesar']))
+  presence(w, 'a', T + 600_000, 'idle')
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(120_000)
+  const reminders = () => roomRuns(w, 'post').filter(a => a.join(' ').includes('@cesar still waiting on you'))
+  expect(reminders().length).toBe(1)
+  expect(reminders()[0]).toContain('rooms')
+  expect(reminders()[0]!.join(' ')).toContain('a asked in #r 62 min ago: which option?')
+  await clock.advance(240_000)
+  expect(reminders().length).toBe(1)
+})
+
+test('an answered operator question gets no reminder', async ($: any, on: any) => {
+  const clock = mock.clock(on, { now: T })
+  const w = leadWorld(on, 'lead', line('20261123T055000.000000Z-aaaaaa', 'a', '@cesar go?', ['cesar'])
+    + line('20261123T055100.000000Z-bbbbbb', 'cesar', 'go', []))
+  presence(w, 'a', T + 600_000, 'idle')
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(120_000)
+  expect(roomRuns(w, 'post').filter(a => a.join(' ').includes('still waiting')).length).toBe(0)
+})
