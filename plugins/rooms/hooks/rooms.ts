@@ -4,6 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import {
   formatBatch,
   mentionsFor,
+  operatorWaiting,
   parseLines,
   quietVerdicts,
   sleptRecently,
@@ -51,6 +52,7 @@ type State = {
   lastSilenceTick?: number
   graceUntil: number
   flagged: Map<string, { at: number; reason: QuietReason }> // key: room/id
+  reminded: Set<string> // ids of operator questions already reminded about
   startedIso: string
   refreshing?: Promise<boolean>
 }
@@ -256,6 +258,15 @@ async function silenceCheck(s: State, $: EngineInterface, now: number) {
   if (!s.watchAll || now < s.graceUntil) return
   for (const [name, r] of s.rooms) {
     if (r.archived) continue
+    // A question to the operator left unanswered: remind once, so the panel notifies again.
+    const ask = operatorWaiting(r.msgs, s.operator, SYSTEM_ID)
+    if (ask && !s.reminded.has(ask.id) && now - Date.parse(ask.ts) > s.quietMinutes * 60_000) {
+      s.reminded.add(ask.id)
+      const mins = Math.floor((now - Date.parse(ask.ts)) / 60_000)
+      const first = String(ask.text).replace(/@[a-z0-9_-]+\s*(—\s*)?/g, '').trim().split('\n')[0]!.replace(/\*\*/g, '')
+      await room(s, $, ['post', name, '--as', SYSTEM_ID, '--kind', 'system',
+        `@${s.operator} still waiting on you: ${ask.from} asked in #${name} ${mins} min ago: ${first}`])
+    }
     const dir = `${s.root}/${name}`
     const judged = r.members.filter(m => m.id !== s.id && !m.watchAll && m.id !== s.operator)
     const presences: Record<string, Presence> = {}
@@ -339,6 +350,7 @@ export const register: Register = on => {
       watchAll: false,
       graceUntil: 0,
       flagged: new Map(),
+      reminded: new Set(),
       startedIso: '',
     }
     st = s

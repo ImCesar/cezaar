@@ -24,6 +24,13 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 # git cannot hold a branch that is also a folder of branches, so the integration branch
 # lives beside the thread branches: fleet/<run>/integration and fleet/<run>/<task>.
 RESERVED_TASKS = ("integration", "lead")
+STAGES = ("solution-design", "architecture", "execution", "validation")
+# The stages a new run has, by its starting input (architecture with solution design is the one allowed pair).
+STAGES_BY_INPUT = {"problem": list(STAGES), "solutionDesign": ["architecture", "execution", "validation"],
+                   "architecture": ["execution"], "architecture+solutionDesign": ["execution", "validation"]}
+# The input a stage starts from, and its file under outputs/.
+STAGE_INPUT = {"solution-design": "problem", "architecture": "solutionDesign", "execution": "architecture"}
+INPUT_FILES = {"problem": "problem.md", "solutionDesign": "solution-design.md", "architecture": "architecture.md"}
 CONFIG_KEYS = {"maxThreads": int, "verify": str, "teardown": str, "try": str}
 
 
@@ -86,6 +93,15 @@ def run_lock(name):
             yield
         finally:
             fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def run_stages(run):
+    """The run's stages; a run from before stages has only execution."""
+    return run.get("stages") or ["execution"]
+
+
+def outputs_dir(run):
+    return os.path.join(run_dir(run["run"]), "outputs")
 
 
 def rooms_root(run):
@@ -207,6 +223,11 @@ def templates():
         return json.load(fh)
 
 
+ROSTER_ARTIFACTS = ("problem", "problem-statement", "solution-options", "solution-recommendation", "solution-design",
+                    "system-architecture", "build-spec", "architecture", "acceptance-results", "findings",
+                    "validation-report")
+
+
 def cmd_roster_check(a):
     problems = []
     try:
@@ -222,17 +243,24 @@ def cmd_roster_check(a):
             continue
         if not p["model"] or not p["effort"]:
             problems.append(f"persona {n} has no model or effort")
-    if not os.path.exists(os.path.join(roster_dir(), "norms.md")):
-        problems.append("missing norms.md")
+    required = ["norms.md", os.path.join("policy", "triage-rules.md")]
+    required += [os.path.join("stages", f"{s}.md") for s in STAGES]
+    required += [os.path.join("artifacts", f"{n}.md") for n in ROSTER_ARTIFACTS]
+    for rel in required:
+        if not os.path.exists(os.path.join(roster_dir(), rel)):
+            problems.append(f"missing {rel}")
     if problems:
         raise Refused("fleet: roster problems: " + "; ".join(problems), 3)
-    print(f"roster ok: {len(names)} personas, {len(tpl)} templates")
+    print(f"roster ok: {len(names)} personas, {len(tpl)} templates, {len(STAGES)} stages")
 
 
 # ---------- composing a member ----------
 
 MEMORY_CAP = 4096
-REVIEW_BAR_PERSONAS = ("reviewer", "judge")
+REVIEW_BAR_PERSONAS = ("reviewer", "judge", "solution-reviewer", "architecture-reviewer", "system-verifier",
+                       "security-reviewer")
+TRIAGE_PERSONAS = ("security-reviewer", "lead")
+VERIFY_PERSONAS = ("runner", "acceptance-tester")
 
 
 def _read(path):
@@ -255,6 +283,8 @@ def compose_member(run, member_id, persona_name, task, worktree=None, room_name=
     parts = [p["body"], _read(os.path.join(roster_dir(), "norms.md"))]
     if persona_name in REVIEW_BAR_PERSONAS:
         parts.append(_read(os.path.join(roster_dir(), "policy", "review-bar.md")))
+    if persona_name in TRIAGE_PERSONAS:
+        parts.append(_read(os.path.join(roster_dir(), "policy", "triage-rules.md")))
     memory = _read(os.path.join(home(), "memory", persona_name, "MEMORY.md"))
     if memory:
         parts.append("## What earlier runs taught this role\n\n" + memory.encode()[:MEMORY_CAP].decode("utf-8", "ignore"))
@@ -266,6 +296,10 @@ def compose_member(run, member_id, persona_name, task, worktree=None, room_name=
         f"- Your worktree: `{worktree or '(none)'}`. Work only there.",
         f"- Your brief: `{brief}`. Write your report to `{report}`.",
         f"- The lead is `lead`; the operator is `{operator()}`.",
+        f"- Stage outputs: `{outputs_dir(run)}`.",
+        *([f"- Stage procedures: `{roster_dir()}/stages/{run['stage']}.md` (the stage the run was at when you "
+           "started); each other stage's file is beside it, `<stage>.md`. Read a stage's file whenever you enter it.",
+           f"- The roster (`<roster>`): `{roster_dir()}`."] if persona_name == "lead" else []),
     ]))
     prompt_path = os.path.join(members, f"{member_id}.prompt.md")
     with open(prompt_path, "w") as fh:
@@ -277,7 +311,7 @@ def compose_member(run, member_id, persona_name, task, worktree=None, room_name=
     if persona_name == "curator":
         dirs.append(os.path.join(home(), "memory"))
     allow = ["Bash(room *)", *[f"Edit(/{x}/**)" for x in dirs], *extra_allow]
-    if persona_name == "runner":
+    if persona_name in VERIFY_PERSONAS:
         for k in ("verify", "teardown"):
             if run.get(k):
                 allow += [f"Bash({run[k]})", f"Bash({run[k]} *)"]
@@ -337,6 +371,10 @@ def ensure_integration(run):
 
 TRUST_MSG = "trust this folder"
 MAX_TASK = 21
+# Templates whose threads work in a detached worktree of their own, at the base or the integration tip,
+# and make no branch. Templates not listed keep a branch of their own (or an existing folder).
+WORKTREE_MODE = {"solve": "base", "design-review": "base", "system": "base", "component": "base",
+                 "accept": "tip", "sysverify": "tip", "security": "tip"}
 
 
 def term_info(term):
@@ -452,10 +490,11 @@ def cmd_thread_open(a):
     task = check_name("task", a.task)
     # Member ids name terminals, which Herdr caps at 32 characters: <task>-<persona> for most
     # templates, the bare task (judge-<task>) for a judge.
-    limit = 32 if a.template == "judge" else MAX_TASK
+    personas = templates().get(a.template) or []
+    limit = 32 if a.template == "judge" else min(MAX_TASK, 32 - max((len(p) + 1 for p in personas), default=0))
     if len(task) > limit:
         raise Refused(f"fleet: task names are at most {limit} characters ({task!r} has {len(task)})", 2)
-    reserved = set(RESERVED_TASKS) | {run["stage"], "rooms", operator()}
+    reserved = set(RESERVED_TASKS) | set(STAGES) | {run["stage"], "rooms", operator()}
     if (task in reserved or (task.startswith("verify-w") and a.template != "verify")
             or (task.startswith("judge-") and a.template != "judge")):
         raise Refused(f"fleet: {task!r} is a reserved name (stage, operator, verify-w*, judge-*)", 2)
@@ -530,8 +569,13 @@ def open_thread(run, task, template, brief_src, from_task, wave, made, folder=No
     op = operator()
     ensure_integration(run)
     room_name = task
+    mode = WORKTREE_MODE.get(template)
     if folder:  # verify and judge threads use an existing worktree and make no branch
         wt, branch = folder, None
+    elif mode:  # a detached worktree at the base or the integration tip, no branch
+        wt, branch = os.path.join(wt_root(run), task), None
+        git(run["repo"], "worktree", "add", "--detach", wt, run["base"] if mode == "base" else run["integration"])
+        made["worktree"] = wt
     else:
         wt = os.path.join(wt_root(run), task)
         branch = f"fleet/{run['run']}/{task}"
@@ -560,6 +604,8 @@ def open_thread(run, task, template, brief_src, from_task, wave, made, folder=No
     room(run, "post", room_name, "--as", "lead", "--link", dest, root_post(task, brief_text, ids, dest))
     run["threads"][task] = {"template": template, "room": room_name, "branch": branch, "worktree": wt,
                             "terminals": terms, "sessions": sessions, "members": ids, "state": "open", "wave": wave}
+    if mode and not folder:
+        run["threads"][task]["detached"] = True
     save_run(run)
     # Only now: a mention of a member with a resume command that hasn't checked in yet (the root
     # post above) would start `thread resume` for nothing.
@@ -590,6 +636,14 @@ def changes(wt, untracked=True):
 
 def remove_if_done(run, t):
     """Remove a thread's worktree only when its branch is merged and nothing in it is uncommitted."""
+    if t.get("detached") and not t.get("branch"):  # a detached thread: nothing to merge, keep uncommitted work
+        wt = t.get("worktree") or ""
+        if not os.path.isdir(wt):
+            return ""
+        if changes(wt):
+            return f" (worktree kept: uncommitted changes in {wt})"
+        git(run["repo"], "worktree", "remove", wt, check=False)
+        return ""
     if not t.get("branch") or not os.path.isdir(t.get("worktree") or ""):
         return ""
     if not branch_exists(run["repo"], t["branch"]):
@@ -727,10 +781,12 @@ def cmd_cleanup(a):
             for mid in t.get("members", []):
                 end_member(run, task, t, mid)
     for task, t in run["threads"].items():
-        remove_if_done(run, t)  # also catches threads closed unmerged and merged later through a follow-up
+        note = remove_if_done(run, t)  # also catches threads closed unmerged and merged later through a follow-up
         if t.get("branch") and branch_exists(run["repo"], t["branch"]) and is_merged(run, t["branch"]):
             if not os.path.isdir(t.get("worktree") or ""):
                 git(run["repo"], "branch", "-D", t["branch"], check=False)  # merged into integration, checked above
+        if note and t.get("detached"):
+            print(f"#{task}{note}")
     if a.all:
         if os.path.isdir(integration_wt(run)):
             git(run["repo"], "worktree", "remove", "--force", integration_wt(run), check=False)
@@ -1007,6 +1063,7 @@ def cmd_lead(a):
         if not run.get("path"):  # a run from before members got the operator's PATH
             run["path"] = os.environ.get("PATH")
             save_run(run)
+        os.makedirs(outputs_dir(run), exist_ok=True)
         space_alive, tabs = space_tabs(run)
         tab_alive = bool(run.get("leadTab")) and run["leadTab"] in tabs
         msg = resume_message(run)
@@ -1036,31 +1093,62 @@ def cmd_lead(a):
         ensure_rooms_tab(run)
         print(f"resumed run {name}: switch to its lead tab")
         return
-    if not a.repo or not a.architecture:
-        raise Refused("fleet: a new run needs --repo and --architecture", 2)
+    given = [k for k, v in (("problem", a.problem), ("problemFile", a.problem_file),
+                            ("solutionDesign", a.solution_design), ("architecture", a.architecture)) if v is not None]
+    if not a.repo or not (len(given) == 1 or given == ["solutionDesign", "architecture"]):
+        raise Refused("fleet: a new run needs --repo and one of --problem, --problem-file, --solution-design, "
+                      "--architecture (or --architecture with --solution-design)", 2)
+    start = "architecture+solutionDesign" if len(given) == 2 else ("problem" if given[0] == "problemFile" else given[0])
+    stages = STAGES_BY_INPUT[start]
+    if a.stop_after is not None and a.stop_after not in stages:
+        raise Refused(f"fleet: --stop-after {a.stop_after!r} is not a stage of this run ({', '.join(stages)})", 2)
     repo = os.path.realpath(a.repo)
     if tool(["git", "-C", repo, "rev-parse", "--is-inside-work-tree"]).returncode != 0:
         raise Refused(f"fleet: {repo} is not a git work tree", 3)
-    arch = os.path.realpath(a.architecture)
-    if not os.path.isfile(arch):
-        raise Refused(f"fleet: no architecture file at {arch}", 2)
+    sources = {}  # input -> the file to copy into outputs/ (None: --problem text)
+    for key, value, label in (("problem", a.problem_file, "problem"), ("solutionDesign", a.solution_design, "solution design"),
+                              ("architecture", a.architecture, "architecture")):
+        if value is not None:
+            src = os.path.realpath(value)
+            if not os.path.isfile(src):
+                raise Refused(f"fleet: no {label} file at {src}", 2)
+            sources[key] = src
+    if a.problem is not None:
+        sources["problem"] = None
+    arch = sources.get("architecture")
     require_app()
     base = a.base or git(repo, "branch", "--show-current").stdout.strip()
     if not base:
         raise Refused(f"fleet: {repo} is on a detached HEAD; pass --base <branch>", 3)
-    run = {"run": name, "repo": repo, "stage": "execution", "base": base, "integration": f"fleet/{name}/integration",
+    run = {"run": name, "repo": repo, "stages": stages, "stage": stages[0], "stopAfter": a.stop_after, "base": base, "integration": f"fleet/{name}/integration",
            "space": None, "leadTab": None, "roomsTab": None, "leadTerminal": None, "leadSession": None, "maxThreads": 4, "verify": a.verify, "teardown": a.teardown,
            "try": a.try_, "path": os.environ.get("PATH"),
-           "architecture": arch, "threads": {}}
+           "architecture": arch, "inputs": {}, "threads": {}}
     try:
         save_run(run)
         os.makedirs(rooms_root(run), exist_ok=True)
-        for sub in ("briefs", "reports"):  # the lead writes briefs before any thread opens
+        for sub in ("briefs", "reports", "outputs"):  # the lead writes briefs before any thread opens
             os.makedirs(os.path.join(run_dir(name), sub), exist_ok=True)
+        # Copy the inputs in, so the run never depends on the originals staying put.
+        for key, src in sources.items():
+            dest = os.path.join(outputs_dir(run), INPUT_FILES[key])
+            if src is None:
+                with open(dest, "w") as fh:
+                    fh.write(a.problem)
+            else:
+                shutil.copyfile(src, dest)
+            run["inputs"][key] = dest
+        save_run(run)
         exclude_worktrees(repo)
         room(run, "create", run["stage"], "--member", f"{operator()}:operator")
         room(run, "join", run["stage"], "lead", "--role", "lead", "--watch-all")
-        launch_lead(run, f"You are the lead of run {name}. Read the architecture at {arch}, then plan the waves.")
+        if start == "architecture":
+            first = f"You are the lead of run {name}. Read the architecture at {arch}, then plan the waves."
+        else:
+            first = (f"You are the lead of run {name}. Its first stage is {run['stage']}. Read the stage procedure at "
+                     f"{roster_dir()}/stages/{run['stage']}.md and the input at "
+                     f"{run['inputs'][STAGE_INPUT[run['stage']]]}, then begin.")
+        launch_lead(run, first)
         open_rooms_tab(run)
         save_run(run)
     except BaseException:
@@ -1107,6 +1195,22 @@ def cmd_install(a):
 
 # ---------- commands ----------
 
+def cmd_stage(a):
+    """Enter the run's next stage: its channel, with the lead watching everything there."""
+    run = load_run(a.run)
+    stages = run_stages(run)
+    if a.stage not in stages:
+        raise Refused(f"fleet: {a.stage!r} is not a stage of run {run['run']} ({', '.join(stages)})", 2)
+    current = run.get("stage", "execution")
+    if current in stages and stages.index(a.stage) < stages.index(current):
+        raise Refused(f"fleet: run {run['run']} is already at stage {current}; stages never go backwards", 2)
+    room(run, "create", a.stage, "--member", f"{operator()}:operator")
+    room(run, "join", a.stage, "lead", "--role", "lead", "--watch-all")
+    run["stage"] = a.stage
+    save_run(run)
+    print(f"stage {a.stage}: channel #{a.stage}")
+
+
 def cmd_config(a):
     run = load_run(a.run)
     if a.key not in CONFIG_KEYS:
@@ -1145,11 +1249,68 @@ def cmd_status(a):
     print(f"run {run['run']}  repo {run['repo']}  integration {run['integration']}  max {run['maxThreads']} threads")
     print(f"  verify: {run.get('verify') or '(not set)'}  teardown: {run.get('teardown') or '(not set)'}"
           f"  try: {run.get('try') or '(not set)'}")
+    line = " > ".join(f"[{x}]" if x == run.get("stage") else x for x in run_stages(run))
+    print(f"  stages: {line}   stop after: {run.get('stopAfter') or 'none'}")
+    try:
+        files = sorted(os.listdir(outputs_dir(run)))
+    except OSError:
+        files = []
+    print(f"  outputs: {', '.join(files) or '(none)'}")
+    for w in operator_waiting(run):
+        print(f"  waiting on {operator()}: {waiting_line(w)}")
     if not rows:
         print("  no threads yet")
     for r in rows:
         people = ", ".join(f"{m['id']} {m['state']}" for m in r["members"])
         print(f"  #{r['task']:<20} {r['template']:<9} {r['state']:<7} {r['messages']:>3} msgs  {people}")
+
+
+def operator_waiting(run):
+    """Questions to the operator nobody has answered, across the run's rooms (`room waiting`)."""
+    if not os.path.isdir(rooms_root(run)):
+        return []
+    r = room(run, "waiting", "--json", check=False)
+    try:
+        return json.loads(r.stdout or "[]") if r.returncode == 0 else []
+    except ValueError:
+        return []
+
+
+def waiting_line(w):
+    first = (w["text"].strip().splitlines() or [""])[0]
+    more = f" ({w['asks']} asks)" if w.get("asks", 1) > 1 else ""
+    return f"#{w['room']} {w['from']} {str(w['ts'])[:19]}: {first}{more}"
+
+
+def last_post_age(run):
+    """Seconds since the newest post in any room of the run, or None with no rooms yet."""
+    newest = None
+    root = rooms_root(run)
+    for name in (os.listdir(root) if os.path.isdir(root) else []):
+        log = os.path.join(root, name, "log.jsonl")
+        if os.path.isfile(log):
+            newest = max(newest or 0, os.path.getmtime(log))
+    return None if newest is None else time.time() - newest
+
+
+def cmd_wait(a):
+    """Block until the run needs the operator (exit 0) or nothing has been posted for --stall minutes (exit 4).
+    For a session driving a run for the operator: it reads the rooms' state each time, so it can't miss an ask."""
+    run = load_run(a.run)
+    op = operator()
+    while True:
+        rows = operator_waiting(run)
+        if rows:
+            print(f"waiting on {op}:")
+            for w in rows:
+                print("  " + waiting_line(w))
+            print(f"answer in the room: room post <room> --as {op} \"@<asker> ...\" (ROOMS_ROOT={rooms_root(run)})")
+            return
+        age = last_post_age(run)
+        if age is not None and age > a.stall * 60:
+            raise Refused(f"fleet: no post in any room of run {run['run']} for {int(age // 60)} min, and nothing "
+                          f"waits on {op}: see fleet status {run['run']}", 4)
+        time.sleep(a.poll)
 
 
 # ---------- entry ----------
@@ -1235,11 +1396,26 @@ def parser():
     ld.add_argument("run")
     ld.add_argument("--repo")
     ld.add_argument("--architecture")
+    ld.add_argument("--problem", metavar="TEXT")
+    ld.add_argument("--problem-file", metavar="F")
+    ld.add_argument("--solution-design", metavar="F")
+    ld.add_argument("--stop-after", metavar="STAGE")
     ld.add_argument("--base")
     ld.add_argument("--verify")
     ld.add_argument("--teardown")
     ld.add_argument("--try", dest="try_", metavar="CMD", help="how the operator tries the merged work live (fleet try)")
     ld.set_defaults(fn=cmd_lead, locks=True)
+
+    wt = sub.add_parser("wait", help="block until the run needs the operator (exit 0) or stalls (exit 4)")
+    wt.add_argument("run")
+    wt.add_argument("--stall", type=float, default=15, metavar="MIN", help="minutes with no post that count as a stall")
+    wt.add_argument("--poll", type=float, default=30, metavar="SEC")
+    wt.set_defaults(fn=cmd_wait)
+
+    sg = sub.add_parser("stage", help="enter the run's next stage: its channel, the lead watching it")
+    sg.add_argument("run")
+    sg.add_argument("stage")
+    sg.set_defaults(fn=cmd_stage, locks=True)
 
     se = sub.add_parser("setup", help="link fleet for a plugin install (leaves a dev link alone)")
     se.add_argument("--quiet", action="store_true")

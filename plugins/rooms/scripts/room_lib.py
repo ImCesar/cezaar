@@ -399,6 +399,43 @@ def cmd_ls(a, root):
         print(f"{r['room']}{flag}: {r['members']} members, {r['messages']} messages")
 
 
+def config_operator():
+    return str(read_json(os.path.join(config_dir(), "config.json"), {}).get("operator") or DEFAULT_CONFIG["operator"])
+
+
+def waiting(root, operator):
+    """Questions to the operator nobody has answered: per live room, the posts that mention the operator
+    by name since the operator last posted there. The mod's own reminders don't count as asks."""
+    out = []
+    for name in sorted(os.listdir(root)):
+        d = os.path.join(root, name)
+        if not ROOM_NAME.match(name) or not os.path.isdir(d) or os.path.exists(os.path.join(d, "archived")):
+            continue
+        asks = []
+        for m in read_log(d, warn=False):
+            if m.get("from") == operator:
+                asks = []
+            elif m.get("from") != SYSTEM_ID and operator in (m.get("mentions") or []):
+                asks.append(m)
+        if asks:
+            last = asks[-1]
+            out.append({"room": name, "id": last["id"], "from": last.get("from"), "ts": last.get("ts"),
+                        "text": last.get("text", ""), "asks": len(asks), "since": asks[0].get("ts")})
+    return out
+
+
+def cmd_waiting(a, root):
+    rows = waiting(root, config_operator())
+    if a.json:
+        json.dump(rows, sys.stdout, ensure_ascii=False)
+        print()
+        return
+    for r in rows:
+        first = (r["text"].strip().splitlines() or [""])[0]
+        more = f" ({r['asks']} asks)" if r["asks"] > 1 else ""
+        print(f"#{r['room']} {r['from']} {str(r['ts'])[:19]}: {first}{more}")
+
+
 PRESENCE_STATES = ("working", "idle", "gone", "resuming")
 DEFAULT_CONFIG = {"operator": "cesar", "quietMinutes": 10}
 
@@ -601,6 +638,10 @@ def parser():
     r.add_argument("--mentions-only", action="store_true")
     r.add_argument("--json", action="store_true")
     r.set_defaults(fn=cmd_read)
+
+    wt = sub.add_parser("waiting", help="list questions to the operator that nobody has answered")
+    wt.add_argument("--json", action="store_true")
+    wt.set_defaults(fn=cmd_waiting)
 
     ls = sub.add_parser("ls", help="list rooms under the root")
     ls.add_argument("--json", action="store_true")

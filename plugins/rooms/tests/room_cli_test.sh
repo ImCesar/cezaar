@@ -508,5 +508,35 @@ t_resume_env_and_log() {
   [ "$rc" = 0 ] && [ "$out" = 1 ] && ok resume_env_and_log || fail resume_env_and_log "rc=$rc log=$(cat "$ROOMS_ROOT/r/resume.log" 2>/dev/null)"
 }
 
+t_waiting_lists_unanswered_operator_mentions() {
+  fresh
+  printf '{"operator": "op"}\n' > "$ROOMS_CONFIG_DIR/config.json" 2>/dev/null || { mkdir -p "$ROOMS_CONFIG_DIR"; printf '{"operator": "op"}\n' > "$ROOMS_CONFIG_DIR/config.json"; }
+  "$ROOM" create r1 --member a:x >/dev/null 2>&1
+  "$ROOM" create r2 --member b:y >/dev/null 2>&1
+  "$ROOM" create r3 --member c:z >/dev/null 2>&1
+  "$ROOM" post r1 --as a "@op first question" >/dev/null 2>&1
+  "$ROOM" post r1 --as a "@op which option?
+details" >/dev/null 2>&1
+  "$ROOM" post r1 --as rooms --kind system "@op reminder" >/dev/null 2>&1
+  "$ROOM" post r2 --as b "@op ok?" >/dev/null 2>&1
+  "$ROOM" post r2 --as op "@b yes" >/dev/null 2>&1
+  "$ROOM" post r3 --as c "@op archived ask" >/dev/null 2>&1
+  "$ROOM" archive r3 >/dev/null 2>&1
+  got=$("$ROOM" waiting --json 2>/dev/null | jq_py "[(x['room'], x['from'], x['text'], x['asks']) for x in d]")
+  txt=$("$ROOM" waiting 2>/dev/null)
+  want="[('r1', 'a', '@op which option?\ndetails', 2)]"
+  [ "$got" = "$want" ] && printf '%s' "$txt" | grep -q '^#r1 a .*: @op which option? (2 asks)$' \
+    && ok waiting_lists_unanswered_operator_mentions || fail waiting_lists_unanswered_operator_mentions "got=$got txt=$txt"
+}
+
+t_waiting_is_empty_when_answered() {
+  fresh
+  "$ROOM" create r --member a:x >/dev/null 2>&1
+  "$ROOM" post r --as a "@cesar go?" >/dev/null 2>&1
+  "$ROOM" post r --as cesar "go" >/dev/null 2>&1
+  out=$("$ROOM" waiting 2>/dev/null); rc=$?
+  [ "$rc" = 0 ] && [ -z "$out" ] && ok waiting_is_empty_when_answered || fail waiting_is_empty_when_answered "rc=$rc out=$out"
+}
+
 for t in $(grep -o '^t_[a-z_0-9]*' "$0"); do "$t"; done
 [ "$FAILS" = 0 ]

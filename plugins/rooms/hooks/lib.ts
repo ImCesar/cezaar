@@ -127,6 +127,19 @@ export function quietVerdicts(args: {
   return out
 }
 
+/**
+ * The latest question to the operator nobody has answered: a post naming the operator since the
+ * operator last posted in the room. The mod's own reminders (from `systemId`) are not asks.
+ */
+export function operatorWaiting(msgs: Msg[], operator: string, systemId: string): Msg | undefined {
+  let last: Msg | undefined
+  for (const m of msgs) {
+    if (m.from === operator) last = undefined
+    else if (m.from !== systemId && (m.mentions ?? []).includes(operator)) last = m
+  }
+  return last
+}
+
 /** A timer gap over twice its interval means the machine slept: open a grace window. */
 export function sleptRecently(
   prevTick: number,

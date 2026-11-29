@@ -2,6 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import {
   formatBatch,
   mentionsFor,
+  operatorWaiting,
   parseLines,
   quietVerdicts,
   sleptRecently,
@@ -112,4 +113,13 @@ test('a member marked gone is never judged, however old its presence', async () 
     quietMs: 600_000, staleMs: 120_000, neverMs: 300_000,
   })
   expect(out).toEqual([])
+})
+
+test('operatorWaiting finds the latest ask the operator has not answered, ignoring reminders', async () => {
+  const ask = msg('1', 'a', '@op pick?', ['op'])
+  const later = msg('2', 'a', '@op still need it', ['op'])
+  const reminder = { ...msg('3', 'rooms', '@op still waiting', ['op']), kind: 'system' as const }
+  expect(operatorWaiting([ask, later, reminder], 'op', 'rooms')?.id).toBe('2')
+  expect(operatorWaiting([ask, msg('2', 'op', 'option 1', ['a'])], 'op', 'rooms')).toBeUndefined()
+  expect(operatorWaiting([msg('1', 'op', 'hi', []), msg('2', 'a', '@all hi', ['all'])], 'op', 'rooms')).toBeUndefined()
 })
